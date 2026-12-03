@@ -31,8 +31,8 @@ st.markdown(CSS, unsafe_allow_html=True)
 
 
 def _prepare(path):
-    import zipfile
-    out = "/tmp/best.keras"
+    import zipfile, tempfile
+    out = os.path.join(tempfile.mkdtemp(), "best.keras")
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as z:
             inner = [n for n in z.namelist() if n.lower().endswith(".keras")]
@@ -40,7 +40,7 @@ def _prepare(path):
                 with z.open(inner[0]) as src, open(out, "wb") as dst:
                     shutil.copyfileobj(src, dst)
                 return out
-    shutil.copy(path, out)
+    shutil.copyfile(path, out)
     return out
 
 
