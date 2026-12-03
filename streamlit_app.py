@@ -1,19 +1,33 @@
-import os, shutil, tempfile
+import os, shutil
 import numpy as np
-import cv2
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageOps
 
 IMG = (224, 224)
-
-st.set_page_config(page_title="بصيرة | Baseera", page_icon="🔍")
-st.markdown(
-    "<style>.block-container{direction:rtl;text-align:right}</style>",
-    unsafe_allow_html=True,
-)
-
-
 MODEL_REPO = "DeepfakeDetector2026/baseera-model"
+
+st.set_page_config(page_title="بصيرة | Baseera", page_icon="🔍", layout="centered")
+
+CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap');
+.stApp, .stMarkdown, label, p {font-family: 'Cairo', Tahoma, sans-serif;}
+#MainMenu {visibility: hidden;}
+footer {visibility: hidden;}
+.block-container {direction: rtl; text-align: right; max-width: 720px; padding-top: 2rem;}
+.hero h1 {font-size: 3.4rem; font-weight: 900; color: #14A3A8; margin: 0; line-height: 1.2;}
+.hero p {font-size: 1.25rem; color: #B9C6D6; margin: 0 0 1rem 0;}
+.steps {display: flex; gap: 10px; margin: 1rem 0;}
+.step {flex: 1; background: #16263D; border: 1px solid #24385A; border-radius: 14px; padding: 12px; text-align: center; font-size: 1rem;}
+.step b {display: block; color: #14A3A8; font-size: 1.4rem;}
+.note {background: #2B2415; border: 1px solid #E0A35A; border-radius: 12px; padding: 12px 16px; color: #F1E6D3; margin: 1rem 0; font-size: 0.95rem;}
+.res {background: #16263D; border: 2px solid; border-radius: 18px; padding: 20px; margin-top: 1rem; text-align: center;}
+.res .lab {font-size: 2.6rem; font-weight: 900; line-height: 1.2;}
+.res .conf {font-size: 1.2rem; color: #E8EEF5; margin-top: 4px;}
+.res .why {font-size: 0.95rem; color: #B9C6D6; margin-top: 8px;}
+</style>
+"""
+st.markdown(CSS, unsafe_allow_html=True)
 
 
 def _prepare(path):
@@ -53,57 +67,50 @@ def p_real_image(img):
     return float(load_model().predict(x, verbose=0)[0][0])
 
 
-def p_real_video(path, n=30):
-    cap = cv2.VideoCapture(path)
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
-    frames = []
-    for i in np.linspace(0, total - 1, min(n, total)).astype(int):
-        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
-        ok, f = cap.read()
-        if ok:
-            f = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2RGB), IMG)
-            frames.append(f.astype("float32"))
-    cap.release()
-    if not frames:
-        return None, 0
-    probs = load_model().predict(np.stack(frames), verbose=0).ravel()
-    return float(probs.mean()), len(frames)
-
-
 def show_result(p_real):
-    label = "حقيقية" if p_real > 0.5 else "مزيفة"
-    conf = p_real if p_real > 0.5 else 1 - p_real
-    st.subheader("النتيجة: " + label)
-    st.progress(min(max(conf, 0.0), 1.0))
-    st.write("درجة الثقة: " + str(round(conf * 100, 1)) + "%")
+    is_real = p_real > 0.5
+    conf = p_real if is_real else 1 - p_real
+    color = "#14A3A8" if is_real else "#E0A35A"
+    label = "حقيقية" if is_real else "مزيفة"
+    if is_real:
+        why = "لم تُرصد مؤشرات التزييف التي تعلّمها النموذج (من نوع StyleGAN)."
+    else:
+        why = "رُصدت مؤشرات تزييف شبيهة بما تعلّمه النموذج."
+    html = (
+        '<div class="res" style="border-color:' + color + '">'
+        '<div class="lab" style="color:' + color + '">' + label + '</div>'
+        '<div class="conf">درجة الثقة <span dir="ltr">' + str(round(conf * 100, 1)) + '%</span></div>'
+        '<div class="why">' + why + '</div>'
+        '</div>'
+    )
+    st.markdown(html, unsafe_allow_html=True)
 
 
-st.title("🔍 بصيرة")
-st.subheader("كاشف التزييف العميق")
-st.warning(
-    "النموذج متدرّب على وجوه مزيفة بنوع واحد (StyleGAN)، ودقته بتقل على أنواع "
-    "تزييف تانية. النتيجة مؤشر مش حكم نهائي."
+st.markdown(
+    '<div class="hero"><h1>🔍 بصيرة</h1><p>كاشف التزييف العميق للوجوه</p></div>',
+    unsafe_allow_html=True,
+)
+st.markdown(
+    '<div class="steps">'
+    '<div class="step"><b>1</b>ارفع صورة وجه</div>'
+    '<div class="step"><b>2</b>انتظر التحليل</div>'
+    '<div class="step"><b>3</b>شوف النتيجة</div>'
+    '</div>',
+    unsafe_allow_html=True,
+)
+st.markdown(
+    '<div class="note">النموذج متدرّب على وجوه مزيفة بنوع واحد (StyleGAN)، '
+    'ودقته بتقل على أنواع تزييف تانية. النتيجة مؤشر مش حكم نهائي.</div>',
+    unsafe_allow_html=True,
 )
 
-tab_img, tab_vid = st.tabs(["صورة", "فيديو"])
-
-with tab_img:
-    f = st.file_uploader("ارفع صورة وجه", type=["jpg", "jpeg", "png", "webp"])
-    if f:
-        img = Image.open(f)
-        st.image(img, use_container_width=True)
-        show_result(p_real_image(img))
-
-with tab_vid:
-    v = st.file_uploader("ارفع فيديو (الوش واضح وقريب)", type=["mp4", "mov", "avi"])
-    if v:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".mp4") as tmp:
-            tmp.write(v.read())
-            path = tmp.name
-        avg, n = p_real_video(path)
-        os.remove(path)
-        if avg is None:
-            st.error("تعذّر قراءة الفيديو")
-        else:
-            show_result(avg)
-            st.caption("عدد الفريمات المحلّلة: " + str(n))
+f = st.file_uploader(
+    "ارفع صورة وجه (الأفضل وجه واضح من الأمام)",
+    type=["jpg", "jpeg", "png", "webp"],
+)
+if f:
+    img = ImageOps.exif_transpose(Image.open(f))
+    st.image(img, use_container_width=True)
+    with st.spinner("جاري التحليل..."):
+        p = p_real_image(img)
+    show_result(p)
